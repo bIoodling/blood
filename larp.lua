@@ -102,7 +102,7 @@ local function applyKorblox()
         mesh.CastShadow = false
         mesh.Transparency = 0
         mesh.LocalTransparencyModifier = 0
-        mesh.CFrame = leg.CFrame * CFrame.new(0, (leg.Size.Y - mesh.Size.Y) / 2, 0)
+        mesh.CFrame = leg.CFrame * CFrame.new(0, (leg.Size.Y - mesh.Size.Y) / 2 + 0.22, 0)
         mesh.Parent = character
         local weld = Instance.new("WeldConstraint")
         weld.Part0 = leg
@@ -113,6 +113,7 @@ local function applyKorblox()
     elseif template:IsA("SpecialMesh") then
         local mesh = template:Clone()
         mesh.Name = "KorbloxMesh"
+        mesh.Offset = mesh.Offset + Vector3.new(0, 0.22, 0)
         mesh.Parent = leg
         table.insert(korbloxObjects, mesh)
     end
