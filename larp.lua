@@ -5,6 +5,17 @@ local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
 local env = getgenv and getgenv() or _G
 local SESSION_KEY = "CosmeticUI_Session"
+local HttpService = game:GetService("HttpService")
+local SETTINGS_FILE = "larp_settings.json"
+local autoHidden = env.LarpAutoHidden == true
+env.LarpAutoHidden = nil
+local preferences = type(env.LarpPreferences) == "table" and env.LarpPreferences or {}
+if type(readfile) == "function" then
+    pcall(function()
+        local decoded = HttpService:JSONDecode(readfile(SETTINGS_FILE))
+        if type(decoded) == "table" then preferences = decoded end
+    end)
+end
 if type(env[SESSION_KEY]) == "function" then
     pcall(env[SESSION_KEY])
     env[SESSION_KEY] = nil
@@ -23,6 +34,13 @@ local hornsEnabled = false
 local hornsTemplate, hornsInstance
 local hornsGeneration = 0
 local hornColour = nil
+local function savePreferences()
+    local data = {korblox = korblox, headless = headless, horns = hornsEnabled, colour = hornColour or ""}
+    env.LarpPreferences = data
+    if type(writefile) == "function" then
+        pcall(function() writefile(SETTINGS_FILE, HttpService:JSONEncode(data)) end)
+    end
+end
 local hornOriginal = {}
 local function connect(signal, callback)
     local connection = signal:Connect(callback)
@@ -308,6 +326,7 @@ end
 gui = Instance.new("ScreenGui")
 gui.Name = "CosmeticUI"
 gui.ResetOnSpawn = false
+gui.Enabled = not autoHidden
 gui.Parent = playerGui
 local frame = Instance.new("Frame")
 frame.Size = UDim2.fromOffset(240, 156)
@@ -370,9 +389,9 @@ local function createToggle(name, y, callback)
     end)
     return {label = rowLabel, button = toggle, set = setEnabled}
 end
-createToggle("korblox", 46, function(value) korblox = value applyKorblox() end)
-createToggle("poisoned horns", 82, function(value) hornsEnabled = value applyHorns() end)
-local headlessRow = createToggle("headless", 118, function(value) headless = value applyHeadless() end)
+local korbloxRow = createToggle("korblox", 46, function(value) korblox = value savePreferences() applyKorblox() end)
+local hornsRow = createToggle("poisoned horns", 82, function(value) hornsEnabled = value savePreferences() applyHorns() end)
+local headlessRow = createToggle("headless", 118, function(value) headless = value savePreferences() applyHeadless() end)
 local blackRow, whiteRow
 blackRow = createToggle("black", 118, function(value)
     if value then
@@ -381,6 +400,7 @@ blackRow = createToggle("black", 118, function(value)
     else
         hornColour = nil
     end
+    savePreferences()
     applyHornColour()
 end)
 whiteRow = createToggle("white", 150, function(value)
@@ -390,6 +410,7 @@ whiteRow = createToggle("white", 150, function(value)
     else
         hornColour = nil
     end
+    savePreferences()
     applyHornColour()
 end)
 local arrow = Instance.new("TextButton")
@@ -503,6 +524,38 @@ local function cleanup()
 end
 env[SESSION_KEY] = cleanup
 connect(gui.Destroying, cleanup)
+local queued = false
+connect(player.OnTeleport, function(state)
+    if state == Enum.TeleportState.Failed then queued = false return end
+    if state ~= Enum.TeleportState.Started or queued or not alive then return end
+    local queue = queue_on_teleport or queueonteleport or (syn and syn.queue_on_teleport)
+    if type(queue) ~= "function" then return end
+    savePreferences()
+    local snapshot = HttpService:JSONEncode(env.LarpPreferences)
+    local code = string.format([[
+        if not game:IsLoaded() then game.Loaded:Wait() end
+        if game.PlaceId ~= %d and (%d == 0 or game.GameId ~= %d) then return end
+        local env = getgenv and getgenv() or _G
+        env.LarpAutoHidden = true
+        env.LarpPreferences = game:GetService("HttpService"):JSONDecode(%q)
+        loadstring(game:HttpGet("https://raw.githubusercontent.com/bIoodling/blood/main/larp.lua?t=" .. tostring(os.time()), true))()
+    ]], game.PlaceId, game.GameId, game.GameId, snapshot)
+    queued = pcall(queue, code)
+end)
+korblox = preferences.korblox == true
+headless = preferences.headless == true
+hornsEnabled = preferences.horns == true
+hornColour = (preferences.colour == "black" or preferences.colour == "white") and preferences.colour or nil
+korbloxRow.set(korblox, false)
+headlessRow.set(headless, false)
+hornsRow.set(hornsEnabled, false)
+blackRow.set(hornColour == "black", false)
+whiteRow.set(hornColour == "white", false)
+task.spawn(function()
+    if alive then applyKorblox() end
+    if alive then applyHeadless() end
+    if alive then applyHorns() end
+end)
 task.spawn(function()
     identifyAccessory()
     if alive then applyHiddenAccessory() end
