@@ -22,6 +22,8 @@ local korbloxTemplate, gui
 local hornsEnabled = false
 local hornsTemplate, hornsInstance
 local hornsGeneration = 0
+local hornColour = nil
+local hornOriginal = {}
 local function connect(signal, callback)
     local connection = signal:Connect(callback)
     table.insert(connections, connection)
@@ -149,7 +151,15 @@ end
 local function hideAccessory(accessory)
     if not isTargetAccessory(accessory) then return end
     for _, object in ipairs(accessory:GetDescendants()) do
-        if object:IsA("BasePart") or object:IsA("Decal") or object:IsA("Texture") then
+        if object:IsA("ParticleEmitter") or object:IsA("Trail") or object:IsA("Beam") or object:IsA("Fire") or object:IsA("Smoke") or object:IsA("Sparkles") or object:IsA("Light") then
+            if hiddenParts[object] == nil then
+                hiddenParts[object] = {Enabled = object.Enabled}
+            end
+            if object.Enabled then
+                object.Enabled = false
+                if object:IsA("ParticleEmitter") or object:IsA("Trail") then object:Clear() end
+            end
+        elseif object:IsA("BasePart") or object:IsA("Decal") or object:IsA("Texture") then
             if hiddenParts[object] == nil then
                 hiddenParts[object] = {Transparency = object.Transparency}
                 if object:IsA("BasePart") then hiddenParts[object].LocalTransparencyModifier = object.LocalTransparencyModifier end
@@ -171,7 +181,54 @@ local function applyHiddenAccessory()
     if not alive or not character then return end
     for _, accessory in ipairs(character:GetChildren()) do hideAccessory(accessory) end
 end
+local function applyHornColour()
+    if not hornsInstance then return end
+    for _, object in ipairs(hornsInstance:GetDescendants()) do
+        local props
+        if object:IsA("MeshPart") then
+            props = {"Color", "TextureID"}
+        elseif object:IsA("BasePart") then
+            props = {"Color"}
+        elseif object:IsA("SpecialMesh") then
+            props = {"TextureId", "VertexColor"}
+        elseif object:IsA("SurfaceAppearance") then
+            props = {"Parent"}
+        elseif object:IsA("Decal") or object:IsA("Texture") then
+            props = {"Transparency"}
+        end
+        if props and not hornOriginal[object] then
+            hornOriginal[object] = {}
+            for _, prop in ipairs(props) do hornOriginal[object][prop] = object[prop] end
+        end
+    end
+    for object, props in pairs(hornOriginal) do
+        for prop, value in pairs(props) do object[prop] = value end
+        if hornColour then
+            local colour = hornColour == "black" and Color3.fromRGB(0,0,0) or Color3.fromRGB(255,255,255)
+            if object:IsA("MeshPart") then
+                object.TextureID = ""
+                object.Color = colour
+            elseif object:IsA("BasePart") then
+                object.Color = colour
+            elseif object:IsA("SpecialMesh") then
+                object.TextureId = ""
+                object.VertexColor = Vector3.new(1,1,1)
+            elseif object:IsA("SurfaceAppearance") then
+                object.Parent = nil
+            elseif object:IsA("Decal") or object:IsA("Texture") then
+                object.Transparency = 1
+            end
+        end
+    end
+end
+
 local function clearHorns()
+    for object, props in pairs(hornOriginal) do
+        if object:IsA("SurfaceAppearance") and not object.Parent then
+            object:Destroy()
+        end
+    end
+    table.clear(hornOriginal)
     hornsGeneration += 1
     if hornsInstance then
         hornsInstance:Destroy()
@@ -244,6 +301,7 @@ local function applyHorns()
     accessory.Name = "CosmeticUI_PoisonedHorns"
     accessory.Parent = currentCharacter
     hornsInstance = accessory
+    applyHornColour()
 end
 
 gui = Instance.new("ScreenGui")
@@ -283,7 +341,7 @@ end
 local header = label("appearance", 16, 10, 208, 24, 15, Color3.fromRGB(240, 240, 240))
 header.Active = true
 local function createToggle(name, y, callback)
-    label(name, 16, y, 150, 28, 13, Color3.fromRGB(210, 210, 210))
+    local rowLabel = label(name, 16, y, 150, 28, 13, Color3.fromRGB(210, 210, 210))
     local enabled = false
     local toggle = Instance.new("TextButton")
     toggle.Size = UDim2.fromOffset(36, 20)
@@ -299,18 +357,67 @@ local function createToggle(name, y, callback)
     knob.BackgroundColor3 = Color3.fromRGB(150, 150, 150)
     knob.Parent = toggle
     round(knob, 7)
-    connect(toggle.Activated, function()
-        if not alive then return end
-        enabled = not enabled
+    local function setEnabled(value, notify)
+        enabled = value
         toggle.BackgroundColor3 = enabled and Color3.fromRGB(210, 210, 210) or Color3.fromRGB(45, 45, 45)
         knob.BackgroundColor3 = enabled and Color3.fromRGB(25, 25, 25) or Color3.fromRGB(150, 150, 150)
         knob.Position = UDim2.fromOffset(enabled and 19 or 3, 3)
-        callback(enabled)
+        if notify then callback(enabled) end
+    end
+    connect(toggle.Activated, function()
+        if alive then setEnabled(not enabled, true) end
     end)
+    return {label = rowLabel, button = toggle, set = setEnabled}
 end
 createToggle("korblox", 46, function(value) korblox = value applyKorblox() end)
 createToggle("poisoned horns", 82, function(value) hornsEnabled = value applyHorns() end)
-createToggle("headless", 118, function(value) headless = value applyHeadless() end)
+local headlessRow = createToggle("headless", 118, function(value) headless = value applyHeadless() end)
+local blackRow, whiteRow
+blackRow = createToggle("black", 118, function(value)
+    if value then
+        whiteRow.set(false, false)
+        hornColour = "black"
+    else
+        hornColour = nil
+    end
+    applyHornColour()
+end)
+whiteRow = createToggle("white", 150, function(value)
+    if value then
+        blackRow.set(false, false)
+        hornColour = "white"
+    else
+        hornColour = nil
+    end
+    applyHornColour()
+end)
+local arrow = Instance.new("TextButton")
+arrow.Size = UDim2.fromOffset(24, 24)
+arrow.Position = UDim2.fromOffset(145, 84)
+arrow.BackgroundTransparency = 1
+arrow.TextColor3 = Color3.fromRGB(150,150,150)
+arrow.Font = Enum.Font.Gotham
+arrow.TextSize = 14
+arrow.AutoButtonColor = false
+arrow.Parent = frame
+local expanded = false
+local function layoutColours()
+    arrow.Text = expanded and "⌃" or "⌄"
+    frame.Size = UDim2.fromOffset(240, expanded and 220 or 156)
+    for _, row in ipairs({blackRow, whiteRow}) do
+        row.label.Visible = expanded
+        row.button.Visible = expanded
+    end
+    blackRow.label.Position = UDim2.fromOffset(30,118)
+    whiteRow.label.Position = UDim2.fromOffset(30,150)
+    headlessRow.label.Position = UDim2.fromOffset(16,expanded and 182 or 118)
+    headlessRow.button.Position = UDim2.fromOffset(188,expanded and 186 or 122)
+end
+connect(arrow.Activated, function()
+    expanded = not expanded
+    layoutColours()
+end)
+layoutColours()
 local dragging = false
 local dragStart, startPosition
 connect(header.InputBegan, function(input)
