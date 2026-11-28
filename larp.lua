@@ -393,16 +393,34 @@ whiteRow = createToggle("white", 150, function(value)
 end)
 local arrow = Instance.new("TextButton")
 arrow.Size = UDim2.fromOffset(24, 24)
-arrow.Position = UDim2.fromOffset(145, 84)
+arrow.Position = UDim2.fromOffset(156, 84)
 arrow.BackgroundTransparency = 1
 arrow.TextColor3 = Color3.fromRGB(150,150,150)
 arrow.Font = Enum.Font.Gotham
 arrow.TextSize = 14
+arrow.Text = ""
+arrow.ZIndex = 5
+local chevron = Instance.new("Frame")
+chevron.Size = UDim2.fromOffset(8, 8)
+chevron.Position = UDim2.new(0.5, -4, 0.5, -6)
+chevron.BackgroundTransparency = 1
+chevron.ZIndex = 6
+chevron.Parent = arrow
+for _, angle in ipairs({45, -45}) do
+    local line = Instance.new("Frame")
+    line.Size = UDim2.fromOffset(7, 2)
+    line.Position = UDim2.fromOffset(angle == 45 and -2 or 3, 5)
+    line.Rotation = angle
+    line.BorderSizePixel = 0
+    line.BackgroundColor3 = Color3.fromRGB(210,210,210)
+    line.ZIndex = 7
+    line.Parent = chevron
+end
 arrow.AutoButtonColor = false
 arrow.Parent = frame
 local expanded = false
 local function layoutColours()
-    arrow.Text = expanded and "⌃" or "⌄"
+    chevron.Rotation = expanded and 180 or 0
     frame.Size = UDim2.fromOffset(240, expanded and 220 or 156)
     for _, row in ipairs({blackRow, whiteRow}) do
         row.label.Visible = expanded
