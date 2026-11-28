@@ -19,6 +19,9 @@ local saved, connections, korbloxObjects, hiddenParts, accessoryNames = {}, {}, 
 local KORBLOX_ASSET = "rbxassetid://139607718"
 local TARGET_ASSET_ID = 122679841619004
 local korbloxTemplate, gui
+local hornsEnabled = false
+local hornsTemplate, hornsInstance
+local hornsGeneration = 0
 local function connect(signal, callback)
     local connection = signal:Connect(callback)
     table.insert(connections, connection)
@@ -168,13 +171,88 @@ local function applyHiddenAccessory()
     if not alive or not character then return end
     for _, accessory in ipairs(character:GetChildren()) do hideAccessory(accessory) end
 end
+local function clearHorns()
+    hornsGeneration += 1
+    if hornsInstance then
+        hornsInstance:Destroy()
+        hornsInstance = nil
+    end
+end
+
+local function applyHorns()
+    clearHorns()
+    if not alive or not hornsEnabled then return end
+    local generation = hornsGeneration
+    local currentCharacter = character
+    local head = currentCharacter:FindFirstChild("Head")
+    if not head then return end
+
+    if not hornsTemplate then
+        local ok, objects = pcall(function()
+            return game:GetObjects("rbxassetid://1744060292")
+        end)
+        if not ok or not objects then
+            warn("Unable to load poisoned horns.")
+            return
+        end
+        for _, root in ipairs(objects) do
+            local accessory = root:IsA("Accessory") and root or root:FindFirstChildWhichIsA("Accessory", true)
+            if accessory and alive and not hornsTemplate then
+                hornsTemplate = accessory:Clone()
+            end
+            root:Destroy()
+        end
+    end
+
+    if not alive or not hornsEnabled or generation ~= hornsGeneration or character ~= currentCharacter then return end
+    if not hornsTemplate then warn("Poisoned horns accessory unavailable.") return end
+
+    local accessory = hornsTemplate:Clone()
+    local handle = accessory:FindFirstChild("Handle")
+    if not handle or not handle:IsA("BasePart") then accessory:Destroy() return end
+    for _, object in ipairs(accessory:GetDescendants()) do
+        if object:IsA("BasePart") then
+            object.Anchored = false
+            object.CanCollide = false
+            object.CanTouch = false
+            object.CanQuery = false
+            object.Massless = true
+        end
+    end
+    local source, target
+    for _, attachment in ipairs(handle:GetChildren()) do
+        if attachment:IsA("Attachment") then
+            local match = head:FindFirstChild(attachment.Name)
+            if match and match:IsA("Attachment") then
+                source, target = attachment, match
+                break
+            end
+        end
+    end
+    local c0 = target and target.CFrame or CFrame.new(0, head.Size.Y / 2, 0)
+    local c1 = source and source.CFrame or accessory.AttachmentPoint
+    local existing = handle:FindFirstChild("AccessoryWeld")
+    if existing then existing:Destroy() end
+    handle.CFrame = head.CFrame * c0 * c1:Inverse()
+    local weld = Instance.new("Weld")
+    weld.Name = "AccessoryWeld"
+    weld.Part0 = head
+    weld.Part1 = handle
+    weld.C0 = c0
+    weld.C1 = c1
+    weld.Parent = handle
+    accessory.Name = "CosmeticUI_PoisonedHorns"
+    accessory.Parent = currentCharacter
+    hornsInstance = accessory
+end
+
 gui = Instance.new("ScreenGui")
 gui.Name = "CosmeticUI"
 gui.ResetOnSpawn = false
 gui.Parent = playerGui
 local frame = Instance.new("Frame")
-frame.Size = UDim2.fromOffset(240, 120)
-frame.Position = UDim2.new(0.5, -120, 0.5, -60)
+frame.Size = UDim2.fromOffset(240, 156)
+frame.Position = UDim2.new(0.5, -120, 0.5, -78)
 frame.BackgroundColor3 = Color3.fromRGB(17, 17, 17)
 frame.BorderSizePixel = 0
 frame.Active = true
@@ -231,7 +309,8 @@ local function createToggle(name, y, callback)
     end)
 end
 createToggle("korblox", 46, function(value) korblox = value applyKorblox() end)
-createToggle("headless", 82, function(value) headless = value applyHeadless() end)
+createToggle("poisoned horns", 82, function(value) hornsEnabled = value applyHorns() end)
+createToggle("headless", 118, function(value) headless = value applyHeadless() end)
 local dragging = false
 local dragStart, startPosition
 connect(header.InputBegan, function(input)
@@ -264,6 +343,7 @@ connect(player.CharacterAdded, function(newCharacter)
     clearKorblox()
     restore("Headless")
     restoreAccessories()
+    clearHorns()
     character = newCharacter
     saved = {}
     character:WaitForChild("Head", 10)
@@ -272,11 +352,15 @@ connect(player.CharacterAdded, function(newCharacter)
     if not alive or character ~= newCharacter then return end
     applyKorblox()
     applyHeadless()
+    applyHorns()
     applyHiddenAccessory()
 end)
 local function cleanup()
     if not alive then return end
     alive = false
+    hornsEnabled = false
+    clearHorns()
+    if hornsTemplate then hornsTemplate:Destroy() hornsTemplate = nil end
     korblox = false
     headless = false
     dragging = false
