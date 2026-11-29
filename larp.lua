@@ -224,6 +224,7 @@ local function verify(id)
     verified[id] = {id=id,name=info.Name}
     return verified[id]
 end
+local templates={}
 local function clearItems()
     for _, item in pairs(instances) do item:Destroy() end
     table.clear(instances)
@@ -241,11 +242,14 @@ local function equipItem(item)
     local accessory
     local ok = pcall(function()
         if not verify(id) or not valid() then return end
+        if templates[id] then accessory=templates[id]:Clone() else
         local objects = game:GetObjects("rbxassetid://" .. id)
         for _, root in ipairs(objects) do
             local candidate = root:IsA("Accessory") and root or root:FindFirstChildWhichIsA("Accessory",true)
             if candidate and not accessory then accessory = candidate:Clone() end
             root:Destroy()
+        end
+        if accessory and alive then templates[id]=accessory:Clone() end
         end
         if not accessory or not valid() then return end
         local handle = accessory:FindFirstChild("Handle")
@@ -287,7 +291,7 @@ local function equipItem(item)
 end
 local function applyItems()
     for _, item in ipairs(table.clone(equipped)) do
-        if alive then task.spawn(equipItem,item) end
+        if alive then equipItem(item) task.wait(0.1) end
     end
 end
 gui = Instance.new("ScreenGui")
@@ -296,8 +300,8 @@ gui.ResetOnSpawn = false
 gui.Enabled = not autoHidden
 gui.Parent = playerGui
 local frame = Instance.new("Frame")
-frame.Size = UDim2.fromOffset(240, 410)
-frame.Position = UDim2.new(0.5, -120, 0.5, -205)
+frame.Size = UDim2.fromOffset(240, 204)
+frame.Position = UDim2.new(0.5, -120, 0.5, -94)
 frame.BackgroundColor3 = Color3.fromRGB(17, 17, 17)
 frame.BorderSizePixel = 0
 frame.Active = true
@@ -375,7 +379,7 @@ search.PlaceholderText="search limiteds..."
 search.PlaceholderColor3=Color3.fromRGB(125,125,125)
 search.Text="" search.TextSize=12 search.Font=Enum.Font.Gotham
 search.ClearTextOnFocus=false search.Parent=frame round(search,6)
-local tabs={button(frame,"search",16,158,66,25),button(frame,"favourites",87,158,66,25),button(frame,"equipped",158,158,66,25)}
+local tabs={button(frame,"search",16,158,48,20),button(frame,"favourites",69,158,75,20),button(frame,"equipped",149,158,75,20)}
 local status=label("",16,185,208,20,10,Color3.fromRGB(150,150,150))
 local scroll=Instance.new("ScrollingFrame")
 scroll.Position=UDim2.fromOffset(16,208) scroll.Size=UDim2.fromOffset(208,186)
@@ -383,15 +387,22 @@ scroll.BackgroundTransparency=1 scroll.BorderSizePixel=0 scroll.ScrollBarThickne
 scroll.CanvasSize=UDim2.new() scroll.AutomaticCanvasSize=Enum.AutomaticSize.Y
 scroll.Parent=frame
 local layout=Instance.new("UIListLayout") layout.Padding=UDim.new(0,4) layout.Parent=scroll
-local mode=1
+local mode=0
 local results={}
 local generation=0
 local message=""
+local focused=false
+local searchTimer=0
 local render
 render=function()
     for _, child in ipairs(scroll:GetChildren()) do if child~=layout then child:Destroy() end end
     for i,b in ipairs(tabs) do b.BackgroundColor3=i==mode and Color3.fromRGB(65,65,65) or Color3.fromRGB(35,35,35) end
+    local open = mode ~= 0
+    scroll.Visible=open
+    frame.Size=UDim2.fromOffset(240,open and 410 or 204)
+    status.Position=UDim2.fromOffset(16,185)
     status.Text=tostring(#equipped).."/8 equipped"..(message~="" and " | "..message or "")
+    if not open then return end
     local list=mode==1 and results or mode==2 and favourites or equipped
     for _, item in ipairs(list) do
         local row=Instance.new("Frame") row.Size=UDim2.new(1,-5,0,42)
@@ -433,6 +444,7 @@ local function runSearch()
     local g=generation
     mode=1 results={} message="searching..." render()
     local query=search.Text
+    if not focused or not query:match("%S") then mode=0 message="" render() return end
     task.spawn(function()
         local ok, err=pcall(function()
             local params=CatalogSearchParams.new()
@@ -442,16 +454,19 @@ local function runSearch()
             params.SalesTypeFilter=Enum.SalesTypeFilter.Collectibles
             params.IncludeOffSale=true
             local pages=game:GetService("AvatarEditorService"):SearchCatalog(params)
+            local pageCount=0
             repeat
+                pageCount+=1
                 for _, entry in ipairs(pages:GetCurrentPage()) do
                     if not alive or g~=generation then return end
                     local id=tonumber(entry.Id)
                     local item=id and verify(id)
+                    task.wait()
                     if item and not indexOf(results,id) then table.insert(results,item) end
                 end
                 if not alive or g~=generation then return end
                 if mode==1 then render() end
-                if pages.IsFinished then break end
+                if pages.IsFinished or pageCount>=3 or #results>=30 then break end
                 pages:AdvanceToNextPageAsync()
             until false
         end)
@@ -461,8 +476,25 @@ local function runSearch()
         end
     end)
 end
-for i,b in ipairs(tabs) do connect(b.Activated,function() mode=i message="" render() end) end
-connect(search.FocusLost,function() runSearch() end)
+for i,b in ipairs(tabs) do connect(b.Activated,function()
+    if i==1 then search:CaptureFocus() return end
+    generation+=1 mode=mode==i and 0 or i message="" render()
+end) end
+connect(search.Focused,function() focused=true if search.Text:match("%S") then runSearch() end end)
+connect(search:GetPropertyChangedSignal("Text"),function()
+    searchTimer+=1 generation+=1
+    local token=searchTimer
+    if not focused then return end
+    task.delay(0.4,function()
+        if alive and focused and token==searchTimer then runSearch() end
+    end)
+end)
+connect(search.FocusLost,function()
+    focused=false
+    task.delay(0.2,function()
+        if alive and not focused and mode==1 then generation+=1 mode=0 message="" render() end
+    end)
+end)
 render()
 local dragging = false
 local dragStart, startPosition
@@ -490,7 +522,12 @@ connect(UIS.InputBegan, function(input, processed)
     end
 end)
 RunService:BindToRenderStep("CosmeticUI_Headless", Enum.RenderPriority.Camera.Value + 1, function() enforceHeadless() end)
-RunService:BindToRenderStep("CosmeticUI_HiddenAccessory", Enum.RenderPriority.Camera.Value + 2, function() applyHiddenAccessory() end)
+task.spawn(function()
+    while alive do
+        applyHiddenAccessory()
+        task.wait(0.5)
+    end
+end)
 connect(player.CharacterAdded, function(newCharacter)
     if not alive then return end
     clearKorblox()
@@ -505,13 +542,15 @@ connect(player.CharacterAdded, function(newCharacter)
     if not alive or character ~= newCharacter then return end
     applyKorblox()
     applyHeadless()
-    applyItems()
+    task.spawn(applyItems)
     applyHiddenAccessory()
 end)
 local function cleanup()
     if not alive then return end
     alive = false
     clearItems()
+    for _, template in pairs(templates) do template:Destroy() end
+    table.clear(templates)
     korblox = false
     headless = false
     dragging = false
