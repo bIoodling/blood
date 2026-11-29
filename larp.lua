@@ -220,8 +220,9 @@ local function verify(id)
     local ok, info = pcall(function() return MarketplaceService:GetProductInfo(id, Enum.InfoType.Asset) end)
     if not ok or not info or not info.Creator then return nil end
     local creator = info.Creator
-    if tonumber(creator.CreatorTargetId or creator.Id) ~= 1 or tostring(creator.CreatorType) ~= "User" then return nil end
-    if not (info.IsLimited or info.IsLimitedUnique or info.IsForSale == false) then return nil end
+    if tonumber(creator.CreatorTargetId or creator.Id) ~= 1 or not tostring(creator.CreatorType):match("User$") then return nil end
+    -- Accept modern collectible metadata as well as legacy limited and off-sale flags.
+    if not (info.IsLimited or info.IsLimitedUnique or info.IsForSale ~= true or info.CollectibleItemId) then return nil end
     local allowed = {[8]=true,[41]=true,[42]=true,[43]=true,[44]=true,[45]=true,[46]=true,[47]=true}
     if not allowed[info.AssetTypeId] then return nil end
     verified[id] = {id=id,name=info.Name}
@@ -540,6 +541,17 @@ local function runSearch()
     local query=search.Text
     if not catalogueOpen or not query:match("%S") then mode=1 message="" render() return end
     local key=string.lower(query)
+    local aliases={ghostdeeri="Ghosdeeri",shedletseker="Shedletsekkar",shedletsekkar="Shedletsekkar"}
+    query=aliases[key] or query
+    local direct=tonumber(query) or tonumber(query:match("catalog/(%d+)"))
+    if string.lower(query)=="ghostly pumpkin head" then direct=84271337813105 end
+    if direct then
+        task.spawn(function()
+            local item=verify(direct)
+            if alive and g==generation then results=item and {item} or {} message=item and "" or "asset unavailable" render() end
+        end)
+        return
+    end
     if searchCache[key] then results=table.clone(searchCache[key]) message="" render() return end
     for _, item in pairs(knownItems) do if string.find(string.lower(item.name),key,1,true) then table.insert(results,item) end end
     render()
@@ -548,6 +560,7 @@ local function runSearch()
             local params=CatalogSearchParams.new()
             params.SearchKeyword=query
             params.CreatorName="Roblox"
+            pcall(function() params.CreatorType=Enum.CreatorType.User end)
             params.AssetTypes={Enum.AvatarAssetType.Hat,Enum.AvatarAssetType.HairAccessory,Enum.AvatarAssetType.FaceAccessory,Enum.AvatarAssetType.NeckAccessory,Enum.AvatarAssetType.ShoulderAccessory,Enum.AvatarAssetType.FrontAccessory,Enum.AvatarAssetType.BackAccessory,Enum.AvatarAssetType.WaistAccessory}
             -- Include both collectibles and off-sale accessories.
             params.IncludeOffSale=true
@@ -565,7 +578,7 @@ local function runSearch()
                 end
                 if not alive or g~=generation then return end
                 if mode==1 then render() end
-                if pages.IsFinished or pageCount>=3 or #results>=30 then break end
+                if pages.IsFinished or pageCount>=10 or #results>=30 then break end
                 pages:AdvanceToNextPageAsync()
             until false
         end)
