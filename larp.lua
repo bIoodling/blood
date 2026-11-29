@@ -32,6 +32,8 @@ local KORBLOX_ASSET = "rbxassetid://139607718"
 local TARGET_ASSET_ID = 122679841619004
 local korbloxTemplate, gui
 local equipped, favourites, instances, pending = {}, {}, {}, {}
+local hiddenMeshes = type(preferences.hiddenMeshes) == "table" and preferences.hiddenMeshes or {}
+local meshOriginal = setmetatable({}, {__mode="k"})
 local function restoreList(source, target, limit)
     if type(source) ~= "table" then return end
     for _, item in ipairs(source) do
@@ -44,7 +46,7 @@ end
 restoreList(preferences.equipped, equipped, 16)
 restoreList(preferences.favourites, favourites, 1000)
 local function savePreferences()
-    local data = {korblox=korblox, headless=headless, equipped=equipped, favourites=favourites}
+    local data = {korblox=korblox, headless=headless, equipped=equipped, favourites=favourites, hiddenMeshes=hiddenMeshes}
     env.LarpPreferences = data
     if type(writefile) == "function" then
         pcall(function() writefile(SETTINGS_FILE, HttpService:JSONEncode(data)) end)
@@ -231,6 +233,22 @@ local function clearItems()
     table.clear(instances)
     table.clear(pending)
 end
+local function applyMeshVisibility(id)
+    local accessory=instances[id]
+    if not accessory then return end
+    local hidden=hiddenMeshes[tostring(id)] == true
+    for _, obj in ipairs(accessory:GetDescendants()) do
+        if obj:IsA("BasePart") or obj:IsA("Decal") or obj:IsA("Texture") then
+            if hidden then
+                if meshOriginal[obj]==nil then meshOriginal[obj]=obj.Transparency end
+                obj.Transparency=1
+            elseif meshOriginal[obj]~=nil then
+                obj.Transparency=meshOriginal[obj]
+                meshOriginal[obj]=nil
+            end
+        end
+    end
+end
 local function equipItem(item)
     local id = item.id
     if instances[id] or pending[id] or not alive then return false end
@@ -285,6 +303,7 @@ local function equipItem(item)
         accessory.Name="CosmeticUI_Item_"..id
         accessory.Parent=current
         instances[id]=accessory
+        applyMeshVisibility(id)
         local clips = {}
         local name = string.lower(item.name or "")
         local maximum = string.find(name,"witch",1,true) and 15 or 20
@@ -460,10 +479,18 @@ render=function()
         image.Position=UDim2.fromOffset(3,3) image.BackgroundTransparency=1
         image.Image="rbxthumb://type=Asset&id="..item.id.."&w=150&h=150" image.Parent=row
         local name=Instance.new("TextLabel") name.BackgroundTransparency=1
-        name.Position=UDim2.fromOffset(42,2) name.Size=UDim2.fromOffset(100,38)
+        name.Position=UDim2.fromOffset(42,2) name.Size=UDim2.fromOffset(76,38)
         name.Text=item.name name.TextWrapped=true name.TextSize=10 name.Font=Enum.Font.Gotham
         name.TextColor3=Color3.fromRGB(220,220,220) name.TextXAlignment=Enum.TextXAlignment.Left name.Parent=row
-        local fav=button(row,indexOf(favourites,item.id) and "*" or "+",145,4,24,34)
+        local fav=button(row,indexOf(favourites,item.id) and "*" or "+",120,4,24,34)
+        local hide=button(row,hiddenMeshes[tostring(item.id)] and "H" or "V",147,4,24,34)
+        hide.BackgroundColor3=hiddenMeshes[tostring(item.id)] and Color3.fromRGB(75,75,75) or Color3.fromRGB(35,35,35)
+        hide.Activated:Connect(function()
+            local key=tostring(item.id)
+            hiddenMeshes[key]=not hiddenMeshes[key] or nil
+            applyMeshVisibility(item.id)
+            savePreferences() render()
+        end)
         local eq=button(row,indexOf(equipped,item.id) and "-" or "+",174,4,24,34)
         fav.Activated:Connect(function()
             local i=indexOf(favourites,item.id)
