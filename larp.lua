@@ -285,8 +285,37 @@ local function equipItem(item)
         accessory.Name="CosmeticUI_Item_"..id
         accessory.Parent=current
         instances[id]=accessory
+        local intervals = {[305888394]=15,[33070696]=20,[24112667]=20,[24114402]=20}
+        local maximum = intervals[id]
+        local clips = {}
         for _, obj in ipairs(accessory:GetDescendants()) do
-            if obj:IsA("Sound") and obj.SoundId ~= ""  then pcall(function() obj:Play() end) end
+            if obj:IsA("Sound") and obj.SoundId ~= "" then
+                -- Native Sound playback already respects Roblox master volume.
+                -- Preserve the original Volume, rolloff and sound group.
+                if maximum then
+                    obj:Stop()
+                    obj.Looped=false
+                    table.insert(clips,obj)
+                elseif obj.Looped or obj.Playing then
+                    obj:Play()
+                end
+            end
+        end
+        if maximum and #clips>0 then
+            task.spawn(function()
+                while alive and instances[id]==accessory and accessory.Parent do
+                    task.wait(math.random(5,maximum))
+                    if not alive or instances[id]~=accessory or not accessory.Parent then break end
+                    local clip=clips[math.random(1,#clips)]
+                    if clip.Parent then
+                        pcall(function()
+                            for _, other in ipairs(clips) do if other~=clip and other.Parent then other:Stop() end end
+                            clip.TimePosition=0
+                            clip:Play()
+                        end)
+                    end
+                end
+            end)
         end
     end)
     if pending[id]==token then pending[id]=nil end
