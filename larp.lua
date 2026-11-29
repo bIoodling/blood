@@ -1,4 +1,5 @@
 local Players = game:GetService("Players")
+local TweenService = game:GetService("TweenService")
 local UIS = game:GetService("UserInputService")
 local RunService = game:GetService("RunService")
 local player = Players.LocalPlayer
@@ -40,7 +41,7 @@ local function restoreList(source, target, limit)
         end
     end
 end
-restoreList(preferences.equipped, equipped, 8)
+restoreList(preferences.equipped, equipped, 16)
 restoreList(preferences.favourites, favourites, 1000)
 local function savePreferences()
     local data = {korblox=korblox, headless=headless, equipped=equipped, favourites=favourites}
@@ -285,7 +286,7 @@ local function equipItem(item)
         accessory.Parent=current
         instances[id]=accessory
         for _, obj in ipairs(accessory:GetDescendants()) do
-            if obj:IsA("Sound") and obj.SoundId ~= "" and (obj.Looped or obj.Playing) then pcall(function() obj:Play() end) end
+            if obj:IsA("Sound") and obj.SoundId ~= ""  then pcall(function() obj:Play() end) end
         end
     end)
     if pending[id]==token then pending[id]=nil end
@@ -308,6 +309,7 @@ frame.Position = UDim2.new(0.5, -120, 0.5, -79)
 frame.BackgroundColor3 = Color3.fromRGB(17, 17, 17)
 frame.BorderSizePixel = 0
 frame.Active = true
+frame.ClipsDescendants = true
 frame.Parent = gui
 local function round(object, radius)
     local corner = Instance.new("UICorner")
@@ -395,6 +397,8 @@ scroll.Parent=frame
 local layout=Instance.new("UIListLayout") layout.Padding=UDim.new(0,4) layout.Parent=scroll
 local mode=0
 local results={}
+local searchCache={}
+local knownItems={}
 local generation=0
 local message=""
 local focused=false
@@ -405,7 +409,11 @@ render=function()
     for i,b in ipairs(tabs) do b.BackgroundColor3=i==mode and Color3.fromRGB(65,65,65) or Color3.fromRGB(35,35,35) end
     local open = catalogueOpen
     scroll.Visible=open
-    frame.Size=UDim2.fromOffset(240,open and 372 or 158)
+    local targetSize=UDim2.fromOffset(240,open and 372 or 158)
+    if frame:GetAttribute("CatalogueOpen") ~= open then
+        frame:SetAttribute("CatalogueOpen",open)
+        TweenService:Create(frame,TweenInfo.new(0.22,Enum.EasingStyle.Quint,Enum.EasingDirection.Out),{Size=targetSize}):Play()
+    end
     status.Position=UDim2.fromOffset(16,112)
     status.Visible=open
     search.Visible=open
@@ -416,7 +424,7 @@ render=function()
     header.Size=UDim2.fromOffset(open and 136 or 208,24)
     for _, row in ipairs({korbloxRow,headlessRow}) do row.label.Visible=not open row.button.Visible=not open end
     for _, b in ipairs(tabs) do b.Visible=open end
-    status.Text=tostring(#equipped).."/8 equipped"..(message~="" and " | "..message or "")
+    status.Text=tostring(#equipped).."/16 equipped"..(message~="" and " | "..message or "")
     if not open then return end
     local list=mode==1 and results or mode==2 and favourites or equipped
     for _, item in ipairs(list) do
@@ -442,7 +450,7 @@ render=function()
                 table.remove(equipped,i) pending[item.id]=nil
                 if instances[item.id] then instances[item.id]:Destroy() instances[item.id]=nil end
                 message="" savePreferences() render()
-            elseif #equipped<8 then
+            elseif #equipped<16 then
                 table.insert(equipped,item) message="loading..." savePreferences() render()
                 task.spawn(function()
                     local success=equipItem(item)
@@ -460,6 +468,10 @@ local function runSearch()
     mode=1 results={} message="searching..." render()
     local query=search.Text
     if not catalogueOpen or not query:match("%S") then mode=1 message="" render() return end
+    local key=string.lower(query)
+    if searchCache[key] then results=table.clone(searchCache[key]) message="" render() return end
+    for _, item in pairs(knownItems) do if string.find(string.lower(item.name),key,1,true) then table.insert(results,item) end end
+    render()
     task.spawn(function()
         local ok, err=pcall(function()
             local params=CatalogSearchParams.new()
@@ -477,6 +489,7 @@ local function runSearch()
                     local id=tonumber(entry.Id)
                     local item=id and verify(id)
                     task.wait()
+                    if item then knownItems[id]=item end
                     if item and not indexOf(results,id) then table.insert(results,item) end
                 end
                 if not alive or g~=generation then return end
@@ -486,6 +499,7 @@ local function runSearch()
             until false
         end)
         if alive and g==generation then
+            if ok then searchCache[key]=table.clone(results) end
             message=ok and (#results==0 and "no matches" or "") or "search unavailable"
             render()
         end
@@ -500,7 +514,7 @@ connect(search:GetPropertyChangedSignal("Text"),function()
     searchTimer+=1 generation+=1
     local token=searchTimer
     if not focused then return end
-    task.delay(0.4,function()
+    task.delay(0.12,function()
         if alive and focused and token==searchTimer then runSearch() end
     end)
 end)
