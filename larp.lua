@@ -30,18 +30,25 @@ local saved, connections, korbloxObjects, hiddenParts, accessoryNames = {}, {}, 
 local KORBLOX_ASSET = "rbxassetid://139607718"
 local TARGET_ASSET_ID = 122679841619004
 local korbloxTemplate, gui
-local hornsEnabled = false
-local hornsTemplate, hornsInstance
-local hornsGeneration = 0
-local hornColour = nil
+local equipped, favourites, instances, pending = {}, {}, {}, {}
+local function restoreList(source, target, limit)
+    if type(source) ~= "table" then return end
+    for _, item in ipairs(source) do
+        if #target >= limit then break end
+        if type(item) == "table" and tonumber(item.id) and type(item.name) == "string" then
+            table.insert(target, {id=tonumber(item.id), name=item.name})
+        end
+    end
+end
+restoreList(preferences.equipped, equipped, 8)
+restoreList(preferences.favourites, favourites, 1000)
 local function savePreferences()
-    local data = {korblox = korblox, headless = headless, horns = hornsEnabled, colour = hornColour or ""}
+    local data = {korblox=korblox, headless=headless, equipped=equipped, favourites=favourites}
     env.LarpPreferences = data
     if type(writefile) == "function" then
         pcall(function() writefile(SETTINGS_FILE, HttpService:JSONEncode(data)) end)
     end
 end
-local hornOriginal = {}
 local function connect(signal, callback)
     local connection = signal:Connect(callback)
     table.insert(connections, connection)
@@ -200,137 +207,97 @@ local function applyHiddenAccessory()
     if not alive or not character then return end
     for _, accessory in ipairs(character:GetChildren()) do hideAccessory(accessory) end
 end
-local function applyHornColour()
-    if not hornsInstance then return end
-    for _, object in ipairs(hornsInstance:GetDescendants()) do
-        local props
-        if object:IsA("MeshPart") then
-            props = {"Color", "TextureID"}
-        elseif object:IsA("BasePart") then
-            props = {"Color"}
-        elseif object:IsA("SpecialMesh") then
-            props = {"TextureId", "VertexColor"}
-        elseif object:IsA("SurfaceAppearance") then
-            props = {"Parent"}
-        elseif object:IsA("Decal") or object:IsA("Texture") then
-            props = {"Transparency"}
-        end
-        if props and not hornOriginal[object] then
-            hornOriginal[object] = {}
-            for _, prop in ipairs(props) do hornOriginal[object][prop] = object[prop] end
-        end
-    end
-    for object, props in pairs(hornOriginal) do
-        for prop, value in pairs(props) do object[prop] = value end
-        if hornColour then
-            local colour = hornColour == "black" and Color3.fromRGB(0,0,0) or Color3.fromRGB(255,255,255)
-            if object:IsA("MeshPart") then
-                object.TextureID = ""
-                object.Color = colour
-            elseif object:IsA("BasePart") then
-                object.Color = colour
-            elseif object:IsA("SpecialMesh") then
-                object.TextureId = ""
-                object.VertexColor = Vector3.new(1,1,1)
-            elseif object:IsA("SurfaceAppearance") then
-                object.Parent = nil
-            elseif object:IsA("Decal") or object:IsA("Texture") then
-                object.Transparency = 1
-            end
-        end
-    end
+local MarketplaceService = game:GetService("MarketplaceService")
+local verified = {}
+local function indexOf(list, id)
+    for i, item in ipairs(list) do if item.id == id then return i end end
 end
-
-local function clearHorns()
-    for object, props in pairs(hornOriginal) do
-        if object:IsA("SurfaceAppearance") and not object.Parent then
-            object:Destroy()
-        end
-    end
-    table.clear(hornOriginal)
-    hornsGeneration += 1
-    if hornsInstance then
-        hornsInstance:Destroy()
-        hornsInstance = nil
-    end
+local function verify(id)
+    if verified[id] then return verified[id] end
+    local ok, info = pcall(function() return MarketplaceService:GetProductInfo(id, Enum.InfoType.Asset) end)
+    if not ok or not info or not info.Creator then return nil end
+    local creator = info.Creator
+    if tonumber(creator.CreatorTargetId or creator.Id) ~= 1 or tostring(creator.CreatorType) ~= "User" then return nil end
+    if not (info.IsLimited or info.IsLimitedUnique) then return nil end
+    local allowed = {[8]=true,[41]=true,[42]=true,[43]=true,[44]=true,[45]=true,[46]=true,[47]=true}
+    if not allowed[info.AssetTypeId] then return nil end
+    verified[id] = {id=id,name=info.Name}
+    return verified[id]
 end
-
-local function applyHorns()
-    clearHorns()
-    if not alive or not hornsEnabled then return end
-    local generation = hornsGeneration
-    local currentCharacter = character
-    local head = currentCharacter:FindFirstChild("Head")
-    if not head then return end
-
-    if not hornsTemplate then
-        local ok, objects = pcall(function()
-            return game:GetObjects("rbxassetid://1744060292")
-        end)
-        if not ok or not objects then
-            warn("Unable to load poisoned horns.")
-            return
-        end
+local function clearItems()
+    for _, item in pairs(instances) do item:Destroy() end
+    table.clear(instances)
+    table.clear(pending)
+end
+local function equipItem(item)
+    local id = item.id
+    if instances[id] or pending[id] or not alive then return false end
+    local token = {}
+    pending[id] = token
+    local current = character
+    local function valid()
+        return alive and character == current and pending[id] == token and indexOf(equipped,id) ~= nil
+    end
+    local accessory
+    local ok = pcall(function()
+        if not verify(id) or not valid() then return end
+        local objects = game:GetObjects("rbxassetid://" .. id)
         for _, root in ipairs(objects) do
-            local accessory = root:IsA("Accessory") and root or root:FindFirstChildWhichIsA("Accessory", true)
-            if accessory and alive and not hornsTemplate then
-                hornsTemplate = accessory:Clone()
-            end
+            local candidate = root:IsA("Accessory") and root or root:FindFirstChildWhichIsA("Accessory",true)
+            if candidate and not accessory then accessory = candidate:Clone() end
             root:Destroy()
         end
-    end
-
-    if not alive or not hornsEnabled or generation ~= hornsGeneration or character ~= currentCharacter then return end
-    if not hornsTemplate then warn("Poisoned horns accessory unavailable.") return end
-
-    local accessory = hornsTemplate:Clone()
-    local handle = accessory:FindFirstChild("Handle")
-    if not handle or not handle:IsA("BasePart") then accessory:Destroy() return end
-    for _, object in ipairs(accessory:GetDescendants()) do
-        if object:IsA("BasePart") then
-            object.Anchored = false
-            object.CanCollide = false
-            object.CanTouch = false
-            object.CanQuery = false
-            object.Massless = true
-        end
-    end
-    local source, target
-    for _, attachment in ipairs(handle:GetChildren()) do
-        if attachment:IsA("Attachment") then
-            local match = head:FindFirstChild(attachment.Name)
-            if match and match:IsA("Attachment") then
-                source, target = attachment, match
-                break
+        if not accessory or not valid() then return end
+        local handle = accessory:FindFirstChild("Handle")
+        if not handle or not handle:IsA("BasePart") then return end
+        for _, obj in ipairs(accessory:GetDescendants()) do
+            if obj:IsA("LuaSourceContainer") then obj:Destroy()
+            elseif obj:IsA("BasePart") then
+                obj.Anchored=false obj.CanCollide=false obj.CanTouch=false obj.CanQuery=false obj.Massless=true
             end
         end
-    end
-    local c0 = target and target.CFrame or CFrame.new(0, head.Size.Y / 2, 0)
-    local c1 = source and source.CFrame or accessory.AttachmentPoint
-    local existing = handle:FindFirstChild("AccessoryWeld")
-    if existing then existing:Destroy() end
-    handle.CFrame = head.CFrame * c0 * c1:Inverse()
-    local weld = Instance.new("Weld")
-    weld.Name = "AccessoryWeld"
-    weld.Part0 = head
-    weld.Part1 = handle
-    weld.C0 = c0
-    weld.C1 = c1
-    weld.Parent = handle
-    accessory.Name = "CosmeticUI_PoisonedHorns"
-    accessory.Parent = currentCharacter
-    hornsInstance = accessory
-    applyHornColour()
+        local target, source
+        for _, att in ipairs(handle:GetChildren()) do
+            if att:IsA("Attachment") then
+                for _, part in ipairs(current:GetChildren()) do
+                    if part:IsA("BasePart") then
+                        local match=part:FindFirstChild(att.Name)
+                        if match and match:IsA("Attachment") then target=match source=att break end
+                    end
+                end
+            end
+            if target then break end
+        end
+        local part=target and target.Parent or current:FindFirstChild("Head")
+        if not part then return end
+        local c0=target and target.CFrame or CFrame.new(0,part.Size.Y/2,0)
+        local c1=source and source.CFrame or accessory.AttachmentPoint
+        local old=handle:FindFirstChild("AccessoryWeld")
+        if old then old:Destroy() end
+        handle.CFrame=part.CFrame*c0*c1:Inverse()
+        local weld=Instance.new("Weld")
+        weld.Name="AccessoryWeld" weld.Part0=part weld.Part1=handle weld.C0=c0 weld.C1=c1 weld.Parent=handle
+        accessory.Name="CosmeticUI_Item_"..id
+        accessory.Parent=current
+        instances[id]=accessory
+    end)
+    if pending[id]==token then pending[id]=nil end
+    if accessory and instances[id]~=accessory then accessory:Destroy() end
+    return ok and instances[id]~=nil
 end
-
+local function applyItems()
+    for _, item in ipairs(table.clone(equipped)) do
+        if alive then task.spawn(equipItem,item) end
+    end
+end
 gui = Instance.new("ScreenGui")
 gui.Name = "CosmeticUI"
 gui.ResetOnSpawn = false
 gui.Enabled = not autoHidden
 gui.Parent = playerGui
 local frame = Instance.new("Frame")
-frame.Size = UDim2.fromOffset(240, 156)
-frame.Position = UDim2.new(0.5, -120, 0.5, -78)
+frame.Size = UDim2.fromOffset(240, 410)
+frame.Position = UDim2.new(0.5, -120, 0.5, -205)
 frame.BackgroundColor3 = Color3.fromRGB(17, 17, 17)
 frame.BorderSizePixel = 0
 frame.Active = true
@@ -390,74 +357,113 @@ local function createToggle(name, y, callback)
     return {label = rowLabel, button = toggle, set = setEnabled}
 end
 local korbloxRow = createToggle("korblox", 46, function(value) korblox = value savePreferences() applyKorblox() end)
-local hornsRow = createToggle("poisoned horns", 82, function(value) hornsEnabled = value savePreferences() applyHorns() end)
-local headlessRow = createToggle("headless", 118, function(value) headless = value savePreferences() applyHeadless() end)
-local blackRow, whiteRow
-blackRow = createToggle("black", 118, function(value)
-    if value then
-        whiteRow.set(false, false)
-        hornColour = "black"
-    else
-        hornColour = nil
-    end
-    savePreferences()
-    applyHornColour()
-end)
-whiteRow = createToggle("white", 150, function(value)
-    if value then
-        blackRow.set(false, false)
-        hornColour = "white"
-    else
-        hornColour = nil
-    end
-    savePreferences()
-    applyHornColour()
-end)
-local arrow = Instance.new("TextButton")
-arrow.Size = UDim2.fromOffset(24, 24)
-arrow.Position = UDim2.fromOffset(156, 84)
-arrow.BackgroundTransparency = 1
-arrow.TextColor3 = Color3.fromRGB(150,150,150)
-arrow.Font = Enum.Font.Gotham
-arrow.TextSize = 14
-arrow.Text = ""
-arrow.ZIndex = 5
-local chevron = Instance.new("Frame")
-chevron.Size = UDim2.fromOffset(8, 8)
-chevron.Position = UDim2.new(0.5, -4, 0.5, -6)
-chevron.BackgroundTransparency = 1
-chevron.ZIndex = 6
-chevron.Parent = arrow
-for _, angle in ipairs({45, -45}) do
-    local line = Instance.new("Frame")
-    line.Size = UDim2.fromOffset(7, 2)
-    line.Position = UDim2.fromOffset(angle == 45 and -2 or 3, 5)
-    line.Rotation = angle
-    line.BorderSizePixel = 0
-    line.BackgroundColor3 = Color3.fromRGB(210,210,210)
-    line.ZIndex = 7
-    line.Parent = chevron
+local headlessRow = createToggle("headless", 82, function(value) headless = value savePreferences() applyHeadless() end)
+local function button(parent, title, x,y,w,h)
+    local b=Instance.new("TextButton")
+    b.Text=title b.Font=Enum.Font.Gotham b.TextSize=11
+    b.TextColor3=Color3.fromRGB(210,210,210)
+    b.BackgroundColor3=Color3.fromRGB(35,35,35)
+    b.Position=UDim2.fromOffset(x,y) b.Size=UDim2.fromOffset(w,h)
+    b.AutoButtonColor=false b.Parent=parent round(b,6)
+    return b
 end
-arrow.AutoButtonColor = false
-arrow.Parent = frame
-local expanded = false
-local function layoutColours()
-    chevron.Rotation = expanded and 180 or 0
-    frame.Size = UDim2.fromOffset(240, expanded and 220 or 156)
-    for _, row in ipairs({blackRow, whiteRow}) do
-        row.label.Visible = expanded
-        row.button.Visible = expanded
+local search=Instance.new("TextBox")
+search.Position=UDim2.fromOffset(16,120) search.Size=UDim2.fromOffset(208,30)
+search.BackgroundColor3=Color3.fromRGB(30,30,30)
+search.TextColor3=Color3.fromRGB(230,230,230)
+search.PlaceholderText="search limiteds..."
+search.PlaceholderColor3=Color3.fromRGB(125,125,125)
+search.Text="" search.TextSize=12 search.Font=Enum.Font.Gotham
+search.ClearTextOnFocus=false search.Parent=frame round(search,6)
+local tabs={button(frame,"search",16,158,66,25),button(frame,"favourites",87,158,66,25),button(frame,"equipped",158,158,66,25)}
+local status=label("",16,185,208,20,10,Color3.fromRGB(150,150,150))
+local scroll=Instance.new("ScrollingFrame")
+scroll.Position=UDim2.fromOffset(16,208) scroll.Size=UDim2.fromOffset(208,186)
+scroll.BackgroundTransparency=1 scroll.BorderSizePixel=0 scroll.ScrollBarThickness=3
+scroll.CanvasSize=UDim2.new() scroll.AutomaticCanvasSize=Enum.AutomaticSize.Y
+scroll.Parent=frame
+local layout=Instance.new("UIListLayout") layout.Padding=UDim.new(0,4) layout.Parent=scroll
+local mode=1
+local results={}
+local generation=0
+local message=""
+local render
+render=function()
+    for _, child in ipairs(scroll:GetChildren()) do if child~=layout then child:Destroy() end end
+    for i,b in ipairs(tabs) do b.BackgroundColor3=i==mode and Color3.fromRGB(65,65,65) or Color3.fromRGB(35,35,35) end
+    status.Text=tostring(#equipped).."/8 equipped"..(message~="" and " | "..message or "")
+    local list=mode==1 and results or mode==2 and favourites or equipped
+    for _, item in ipairs(list) do
+        local row=Instance.new("Frame") row.Size=UDim2.new(1,-5,0,42)
+        row.BackgroundColor3=Color3.fromRGB(25,25,25) row.Parent=scroll round(row,6)
+        local image=Instance.new("ImageLabel") image.Size=UDim2.fromOffset(36,36)
+        image.Position=UDim2.fromOffset(3,3) image.BackgroundTransparency=1
+        image.Image="rbxthumb://type=Asset&id="..item.id.."&w=150&h=150" image.Parent=row
+        local name=Instance.new("TextLabel") name.BackgroundTransparency=1
+        name.Position=UDim2.fromOffset(42,2) name.Size=UDim2.fromOffset(100,38)
+        name.Text=item.name name.TextWrapped=true name.TextSize=10 name.Font=Enum.Font.Gotham
+        name.TextColor3=Color3.fromRGB(220,220,220) name.TextXAlignment=Enum.TextXAlignment.Left name.Parent=row
+        local fav=button(row,indexOf(favourites,item.id) and "*" or "+",145,4,24,34)
+        local eq=button(row,indexOf(equipped,item.id) and "-" or "+",174,4,24,34)
+        fav.Activated:Connect(function()
+            local i=indexOf(favourites,item.id)
+            if i then table.remove(favourites,i) else table.insert(favourites,item) end
+            savePreferences() render()
+        end)
+        eq.Activated:Connect(function()
+            local i=indexOf(equipped,item.id)
+            if i then
+                table.remove(equipped,i) pending[item.id]=nil
+                if instances[item.id] then instances[item.id]:Destroy() instances[item.id]=nil end
+                message="" savePreferences() render()
+            elseif #equipped<8 then
+                table.insert(equipped,item) message="loading..." savePreferences() render()
+                task.spawn(function()
+                    local success=equipItem(item)
+                    if not alive then return end
+                    message=success and "" or "asset unavailable"
+                    render()
+                end)
+            else message="limit reached" render() end
+        end)
     end
-    blackRow.label.Position = UDim2.fromOffset(30,118)
-    whiteRow.label.Position = UDim2.fromOffset(30,150)
-    headlessRow.label.Position = UDim2.fromOffset(16,expanded and 182 or 118)
-    headlessRow.button.Position = UDim2.fromOffset(188,expanded and 186 or 122)
 end
-connect(arrow.Activated, function()
-    expanded = not expanded
-    layoutColours()
-end)
-layoutColours()
+local function runSearch()
+    generation+=1
+    local g=generation
+    mode=1 results={} message="searching..." render()
+    local query=search.Text
+    task.spawn(function()
+        local ok, err=pcall(function()
+            local params=CatalogSearchParams.new()
+            params.SearchKeyword=query
+            params.CreatorName="Roblox"
+            params.AssetTypes={Enum.AvatarAssetType.Hat,Enum.AvatarAssetType.HairAccessory,Enum.AvatarAssetType.FaceAccessory,Enum.AvatarAssetType.NeckAccessory,Enum.AvatarAssetType.ShoulderAccessory,Enum.AvatarAssetType.FrontAccessory,Enum.AvatarAssetType.BackAccessory,Enum.AvatarAssetType.WaistAccessory}
+            params.SalesTypeFilter=Enum.SalesTypeFilter.Collectibles
+            params.IncludeOffSale=true
+            local pages=game:GetService("AvatarEditorService"):SearchCatalog(params)
+            repeat
+                for _, entry in ipairs(pages:GetCurrentPage()) do
+                    if not alive or g~=generation then return end
+                    local id=tonumber(entry.Id)
+                    local item=id and verify(id)
+                    if item and not indexOf(results,id) then table.insert(results,item) end
+                end
+                if not alive or g~=generation then return end
+                if mode==1 then render() end
+                if pages.IsFinished then break end
+                pages:AdvanceToNextPageAsync()
+            until false
+        end)
+        if alive and g==generation then
+            message=ok and (#results==0 and "no matches" or "") or "search unavailable"
+            render()
+        end
+    end)
+end
+for i,b in ipairs(tabs) do connect(b.Activated,function() mode=i message="" render() end) end
+connect(search.FocusLost,function() runSearch() end)
+render()
 local dragging = false
 local dragStart, startPosition
 connect(header.InputBegan, function(input)
@@ -490,7 +496,7 @@ connect(player.CharacterAdded, function(newCharacter)
     clearKorblox()
     restore("Headless")
     restoreAccessories()
-    clearHorns()
+    clearItems()
     character = newCharacter
     saved = {}
     character:WaitForChild("Head", 10)
@@ -499,15 +505,13 @@ connect(player.CharacterAdded, function(newCharacter)
     if not alive or character ~= newCharacter then return end
     applyKorblox()
     applyHeadless()
-    applyHorns()
+    applyItems()
     applyHiddenAccessory()
 end)
 local function cleanup()
     if not alive then return end
     alive = false
-    hornsEnabled = false
-    clearHorns()
-    if hornsTemplate then hornsTemplate:Destroy() hornsTemplate = nil end
+    clearItems()
     korblox = false
     headless = false
     dragging = false
@@ -544,17 +548,12 @@ connect(player.OnTeleport, function(state)
 end)
 korblox = preferences.korblox == true
 headless = preferences.headless == true
-hornsEnabled = preferences.horns == true
-hornColour = (preferences.colour == "black" or preferences.colour == "white") and preferences.colour or nil
 korbloxRow.set(korblox, false)
 headlessRow.set(headless, false)
-hornsRow.set(hornsEnabled, false)
-blackRow.set(hornColour == "black", false)
-whiteRow.set(hornColour == "white", false)
 task.spawn(function()
     if alive then applyKorblox() end
     if alive then applyHeadless() end
-    if alive then applyHorns() end
+    if alive then applyItems() end
 end)
 task.spawn(function()
     identifyAccessory()
