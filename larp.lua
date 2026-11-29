@@ -43,7 +43,7 @@ local function restoreList(source, target, limit)
         end
     end
 end
-restoreList(preferences.equipped, equipped, 16)
+restoreList(preferences.equipped, equipped, 54)
 restoreList(preferences.favourites, favourites, 1000)
 local function savePreferences()
     local data = {korblox=korblox, headless=headless, equipped=equipped, favourites=favourites, hiddenMeshes=hiddenMeshes}
@@ -467,7 +467,7 @@ render=function()
     header.Size=UDim2.fromOffset(open and 256 or 328,24)
     for _, row in ipairs({korbloxRow,headlessRow}) do row.label.Visible=not open row.button.Visible=not open end
     for _, b in ipairs(tabs) do b.Visible=open end
-    status.Text=tostring(#equipped).."/16 equipped"..(message~="" and " | "..message or "")
+    status.Text=tostring(#equipped).."/54 equipped"..(message~="" and " | "..message or "")
     if not open then return end
     local list=mode==1 and results or mode==2 and favourites or equipped
     for _, item in ipairs(list) do
@@ -522,7 +522,7 @@ render=function()
                 table.remove(equipped,i) pending[item.id]=nil
                 if instances[item.id] then instances[item.id]:Destroy() instances[item.id]=nil end
                 message="" savePreferences() render()
-            elseif #equipped<16 then
+            elseif #equipped<54 then
                 table.insert(equipped,item) message="loading..." savePreferences() render()
                 task.spawn(function()
                     local success=equipItem(item)
