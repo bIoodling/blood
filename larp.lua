@@ -349,8 +349,8 @@ gui.ResetOnSpawn = false
 gui.Enabled = not autoHidden
 gui.Parent = playerGui
 local frame = Instance.new("Frame")
-frame.Size = UDim2.fromOffset(240, 158)
-frame.Position = UDim2.new(0.5, -120, 0.5, -79)
+frame.Size = UDim2.fromOffset(360, 440)
+frame.Position = UDim2.new(0.5, -180, 0.5, -220)
 frame.BackgroundColor3 = Color3.fromRGB(17, 17, 17)
 frame.BorderSizePixel = 0
 frame.Active = true
@@ -386,7 +386,7 @@ local function createToggle(name, y, callback)
     local enabled = false
     local toggle = Instance.new("TextButton")
     toggle.Size = UDim2.fromOffset(36, 20)
-    toggle.Position = UDim2.fromOffset(188, y + 4)
+    toggle.Position = UDim2.fromOffset(308, y + 4)
     toggle.BackgroundColor3 = Color3.fromRGB(45, 45, 45)
     toggle.Text = ""
     toggle.AutoButtonColor = false
@@ -422,20 +422,20 @@ local function button(parent, title, x,y,w,h)
     return b
 end
 local catalogueOpen=false
-local catalogueButton=button(frame,"catalogue",16,120,208,26)
+local catalogueButton=button(frame,"catalogue",16,126,328,36)
 local back=button(frame,"< back",16,10,58,24)
 local search=Instance.new("TextBox")
-search.Position=UDim2.fromOffset(16,46) search.Size=UDim2.fromOffset(208,30)
+search.Position=UDim2.fromOffset(16,46) search.Size=UDim2.fromOffset(328,30)
 search.BackgroundColor3=Color3.fromRGB(30,30,30)
 search.TextColor3=Color3.fromRGB(230,230,230)
 search.PlaceholderText="search limiteds..."
 search.PlaceholderColor3=Color3.fromRGB(125,125,125)
 search.Text="" search.TextSize=12 search.Font=Enum.Font.Gotham
 search.ClearTextOnFocus=false search.Parent=frame round(search,6)
-local tabs={button(frame,"search",16,84,48,24),button(frame,"favourites",69,84,75,24),button(frame,"equipped",149,84,75,24)}
+local tabs={button(frame,"search",16,84,104,28),button(frame,"favourites",128,84,104,28),button(frame,"equipped",240,84,104,28)}
 local status=label("",16,185,208,20,10,Color3.fromRGB(150,150,150))
 local scroll=Instance.new("ScrollingFrame")
-scroll.Position=UDim2.fromOffset(16,136) scroll.Size=UDim2.fromOffset(208,220)
+scroll.Position=UDim2.fromOffset(16,136) scroll.Size=UDim2.fromOffset(328,288)
 scroll.BackgroundTransparency=1 scroll.BorderSizePixel=0 scroll.ScrollBarThickness=3
 scroll.CanvasSize=UDim2.new() scroll.AutomaticCanvasSize=Enum.AutomaticSize.Y
 scroll.Parent=frame
@@ -454,11 +454,7 @@ render=function()
     for i,b in ipairs(tabs) do b.BackgroundColor3=i==mode and Color3.fromRGB(65,65,65) or Color3.fromRGB(35,35,35) end
     local open = catalogueOpen
     scroll.Visible=open
-    local targetSize=UDim2.fromOffset(240,open and 372 or 158)
-    if frame:GetAttribute("CatalogueOpen") ~= open then
-        frame:SetAttribute("CatalogueOpen",open)
-        TweenService:Create(frame,TweenInfo.new(0.22,Enum.EasingStyle.Quint,Enum.EasingDirection.Out),{Size=targetSize}):Play()
-    end
+    
     status.Position=UDim2.fromOffset(16,112)
     status.Visible=open
     search.Visible=open
@@ -466,24 +462,24 @@ render=function()
     catalogueButton.Visible=not open
     header.Text=open and "catalogue" or "appearance"
     header.Position=UDim2.fromOffset(open and 88 or 16,10)
-    header.Size=UDim2.fromOffset(open and 136 or 208,24)
+    header.Size=UDim2.fromOffset(open and 256 or 328,24)
     for _, row in ipairs({korbloxRow,headlessRow}) do row.label.Visible=not open row.button.Visible=not open end
     for _, b in ipairs(tabs) do b.Visible=open end
     status.Text=tostring(#equipped).."/16 equipped"..(message~="" and " | "..message or "")
     if not open then return end
     local list=mode==1 and results or mode==2 and favourites or equipped
     for _, item in ipairs(list) do
-        local row=Instance.new("Frame") row.Size=UDim2.new(1,-5,0,42)
+        local row=Instance.new("Frame") row.Size=UDim2.new(1,-5,0,56)
         row.BackgroundColor3=Color3.fromRGB(25,25,25) row.Parent=scroll round(row,6)
-        local image=Instance.new("ImageLabel") image.Size=UDim2.fromOffset(36,36)
+        local image=Instance.new("ImageLabel") image.Size=UDim2.fromOffset(48,48)
         image.Position=UDim2.fromOffset(3,3) image.BackgroundTransparency=1
         image.Image="rbxthumb://type=Asset&id="..item.id.."&w=150&h=150" image.Parent=row
         local name=Instance.new("TextLabel") name.BackgroundTransparency=1
-        name.Position=UDim2.fromOffset(42,2) name.Size=UDim2.fromOffset(76,38)
-        name.Text=item.name name.TextWrapped=true name.TextSize=10 name.Font=Enum.Font.Gotham
+        name.Position=UDim2.fromOffset(58,2) name.Size=UDim2.fromOffset(135,52)
+        name.Text=item.name name.TextWrapped=true name.TextSize=12 name.Font=Enum.Font.Gotham
         name.TextColor3=Color3.fromRGB(220,220,220) name.TextXAlignment=Enum.TextXAlignment.Left name.Parent=row
-        local fav=button(row,indexOf(favourites,item.id) and "*" or "+",120,4,24,34)
-        local hide=button(row,hiddenMeshes[tostring(item.id)] and "H" or "V",147,4,24,34)
+        local fav=button(row,indexOf(favourites,item.id) and "★" or "☆",198,8,36,40)
+        local hide=button(row,"",239,8,36,40)
         hide.BackgroundColor3=hiddenMeshes[tostring(item.id)] and Color3.fromRGB(75,75,75) or Color3.fromRGB(35,35,35)
         hide.Activated:Connect(function()
             local key=tostring(item.id)
@@ -491,7 +487,28 @@ render=function()
             applyMeshVisibility(item.id)
             savePreferences() render()
         end)
-        local eq=button(row,indexOf(equipped,item.id) and "-" or "+",174,4,24,34)
+        local eq=button(row,indexOf(equipped,item.id) and "−" or "+",280,8,36,40)
+        local function hover(b,color)
+            b.TextSize=22
+            local normal=b.TextColor3
+            b.MouseEnter:Connect(function() b.TextColor3=color end)
+            b.MouseLeave:Connect(function() b.TextColor3=normal end)
+        end
+        hover(fav,Color3.fromRGB(255,215,70))
+        hover(eq,Color3.fromRGB(75,235,125))
+        local function eyePart(w,h,x,y,radius)
+            local p=Instance.new("Frame")
+            p.Size=UDim2.fromOffset(w,h) p.Position=UDim2.fromOffset(x,y)
+            p.BackgroundColor3=Color3.fromRGB(210,210,210) p.BorderSizePixel=0
+            p.Parent=hide round(p,radius) return p
+        end
+        local outline=eyePart(22,14,7,13,9)
+        outline.BackgroundTransparency=1
+        local edge=Instance.new("UIStroke") edge.Color=Color3.fromRGB(210,210,210) edge.Thickness=1.5 edge.Parent=outline
+        eyePart(6,6,15,17,3)
+        if hiddenMeshes[tostring(item.id)] then
+            local slash=eyePart(26,2,5,19,1) slash.Rotation=-45
+        end
         fav.Activated:Connect(function()
             local i=indexOf(favourites,item.id)
             if i then table.remove(favourites,i) else table.insert(favourites,item) end
