@@ -218,7 +218,7 @@ local function verify(id)
     if not ok or not info or not info.Creator then return nil end
     local creator = info.Creator
     if tonumber(creator.CreatorTargetId or creator.Id) ~= 1 or tostring(creator.CreatorType) ~= "User" then return nil end
-    if not (info.IsLimited or info.IsLimitedUnique) then return nil end
+    if not (info.IsLimited or info.IsLimitedUnique or info.IsForSale == false) then return nil end
     local allowed = {[8]=true,[41]=true,[42]=true,[43]=true,[44]=true,[45]=true,[46]=true,[47]=true}
     if not allowed[info.AssetTypeId] then return nil end
     verified[id] = {id=id,name=info.Name}
@@ -284,6 +284,9 @@ local function equipItem(item)
         accessory.Name="CosmeticUI_Item_"..id
         accessory.Parent=current
         instances[id]=accessory
+        for _, obj in ipairs(accessory:GetDescendants()) do
+            if obj:IsA("Sound") and obj.SoundId ~= "" and (obj.Looped or obj.Playing) then pcall(function() obj:Play() end) end
+        end
     end)
     if pending[id]==token then pending[id]=nil end
     if accessory and instances[id]~=accessory then accessory:Destroy() end
@@ -300,8 +303,8 @@ gui.ResetOnSpawn = false
 gui.Enabled = not autoHidden
 gui.Parent = playerGui
 local frame = Instance.new("Frame")
-frame.Size = UDim2.fromOffset(240, 204)
-frame.Position = UDim2.new(0.5, -120, 0.5, -94)
+frame.Size = UDim2.fromOffset(240, 158)
+frame.Position = UDim2.new(0.5, -120, 0.5, -79)
 frame.BackgroundColor3 = Color3.fromRGB(17, 17, 17)
 frame.BorderSizePixel = 0
 frame.Active = true
@@ -371,18 +374,21 @@ local function button(parent, title, x,y,w,h)
     b.AutoButtonColor=false b.Parent=parent round(b,6)
     return b
 end
+local catalogueOpen=false
+local catalogueButton=button(frame,"catalogue",16,120,208,26)
+local back=button(frame,"< back",16,10,58,24)
 local search=Instance.new("TextBox")
-search.Position=UDim2.fromOffset(16,120) search.Size=UDim2.fromOffset(208,30)
+search.Position=UDim2.fromOffset(16,46) search.Size=UDim2.fromOffset(208,30)
 search.BackgroundColor3=Color3.fromRGB(30,30,30)
 search.TextColor3=Color3.fromRGB(230,230,230)
 search.PlaceholderText="search limiteds..."
 search.PlaceholderColor3=Color3.fromRGB(125,125,125)
 search.Text="" search.TextSize=12 search.Font=Enum.Font.Gotham
 search.ClearTextOnFocus=false search.Parent=frame round(search,6)
-local tabs={button(frame,"search",16,158,48,20),button(frame,"favourites",69,158,75,20),button(frame,"equipped",149,158,75,20)}
+local tabs={button(frame,"search",16,84,48,24),button(frame,"favourites",69,84,75,24),button(frame,"equipped",149,84,75,24)}
 local status=label("",16,185,208,20,10,Color3.fromRGB(150,150,150))
 local scroll=Instance.new("ScrollingFrame")
-scroll.Position=UDim2.fromOffset(16,208) scroll.Size=UDim2.fromOffset(208,186)
+scroll.Position=UDim2.fromOffset(16,136) scroll.Size=UDim2.fromOffset(208,220)
 scroll.BackgroundTransparency=1 scroll.BorderSizePixel=0 scroll.ScrollBarThickness=3
 scroll.CanvasSize=UDim2.new() scroll.AutomaticCanvasSize=Enum.AutomaticSize.Y
 scroll.Parent=frame
@@ -397,10 +403,19 @@ local render
 render=function()
     for _, child in ipairs(scroll:GetChildren()) do if child~=layout then child:Destroy() end end
     for i,b in ipairs(tabs) do b.BackgroundColor3=i==mode and Color3.fromRGB(65,65,65) or Color3.fromRGB(35,35,35) end
-    local open = mode ~= 0
+    local open = catalogueOpen
     scroll.Visible=open
-    frame.Size=UDim2.fromOffset(240,open and 410 or 204)
-    status.Position=UDim2.fromOffset(16,185)
+    frame.Size=UDim2.fromOffset(240,open and 372 or 158)
+    status.Position=UDim2.fromOffset(16,112)
+    status.Visible=open
+    search.Visible=open
+    back.Visible=open
+    catalogueButton.Visible=not open
+    header.Text=open and "catalogue" or "appearance"
+    header.Position=UDim2.fromOffset(open and 88 or 16,10)
+    header.Size=UDim2.fromOffset(open and 136 or 208,24)
+    for _, row in ipairs({korbloxRow,headlessRow}) do row.label.Visible=not open row.button.Visible=not open end
+    for _, b in ipairs(tabs) do b.Visible=open end
     status.Text=tostring(#equipped).."/8 equipped"..(message~="" and " | "..message or "")
     if not open then return end
     local list=mode==1 and results or mode==2 and favourites or equipped
@@ -444,14 +459,14 @@ local function runSearch()
     local g=generation
     mode=1 results={} message="searching..." render()
     local query=search.Text
-    if not focused or not query:match("%S") then mode=0 message="" render() return end
+    if not catalogueOpen or not query:match("%S") then mode=1 message="" render() return end
     task.spawn(function()
         local ok, err=pcall(function()
             local params=CatalogSearchParams.new()
             params.SearchKeyword=query
             params.CreatorName="Roblox"
             params.AssetTypes={Enum.AvatarAssetType.Hat,Enum.AvatarAssetType.HairAccessory,Enum.AvatarAssetType.FaceAccessory,Enum.AvatarAssetType.NeckAccessory,Enum.AvatarAssetType.ShoulderAccessory,Enum.AvatarAssetType.FrontAccessory,Enum.AvatarAssetType.BackAccessory,Enum.AvatarAssetType.WaistAccessory}
-            params.SalesTypeFilter=Enum.SalesTypeFilter.Collectibles
+            -- Include both collectibles and off-sale accessories.
             params.IncludeOffSale=true
             local pages=game:GetService("AvatarEditorService"):SearchCatalog(params)
             local pageCount=0
@@ -477,8 +492,8 @@ local function runSearch()
     end)
 end
 for i,b in ipairs(tabs) do connect(b.Activated,function()
-    if i==1 then search:CaptureFocus() return end
-    generation+=1 mode=mode==i and 0 or i message="" render()
+    if i==1 then mode=1 message="" render() search:CaptureFocus() return end
+    generation+=1 mode=i message="" render()
 end) end
 connect(search.Focused,function() focused=true if search.Text:match("%S") then runSearch() end end)
 connect(search:GetPropertyChangedSignal("Text"),function()
@@ -489,12 +504,9 @@ connect(search:GetPropertyChangedSignal("Text"),function()
         if alive and focused and token==searchTimer then runSearch() end
     end)
 end)
-connect(search.FocusLost,function()
-    focused=false
-    task.delay(0.2,function()
-        if alive and not focused and mode==1 then generation+=1 mode=0 message="" render() end
-    end)
-end)
+connect(search.FocusLost,function() focused=false end)
+connect(catalogueButton.Activated,function() catalogueOpen=true mode=1 message="" render() end)
+connect(back.Activated,function() catalogueOpen=false generation+=1 searchTimer+=1 focused=false search:ReleaseFocus() message="" render() end)
 render()
 local dragging = false
 local dragStart, startPosition
