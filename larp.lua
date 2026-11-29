@@ -349,8 +349,8 @@ gui.ResetOnSpawn = false
 gui.Enabled = not autoHidden
 gui.Parent = playerGui
 local frame = Instance.new("Frame")
-frame.Size = UDim2.fromOffset(360, 440)
-frame.Position = UDim2.new(0.5, -180, 0.5, -220)
+frame.Size = UDim2.fromOffset(360, 178)
+frame.Position = UDim2.new(0.5, -180, 0.5, -89)
 frame.BackgroundColor3 = Color3.fromRGB(17, 17, 17)
 frame.BorderSizePixel = 0
 frame.Active = true
@@ -428,7 +428,7 @@ local search=Instance.new("TextBox")
 search.Position=UDim2.fromOffset(16,46) search.Size=UDim2.fromOffset(328,30)
 search.BackgroundColor3=Color3.fromRGB(30,30,30)
 search.TextColor3=Color3.fromRGB(230,230,230)
-search.PlaceholderText="search limiteds..."
+search.PlaceholderText="search accessories..."
 search.PlaceholderColor3=Color3.fromRGB(125,125,125)
 search.Text="" search.TextSize=12 search.Font=Enum.Font.Gotham
 search.ClearTextOnFocus=false search.Parent=frame round(search,6)
@@ -454,6 +454,7 @@ render=function()
     for i,b in ipairs(tabs) do b.BackgroundColor3=i==mode and Color3.fromRGB(65,65,65) or Color3.fromRGB(35,35,35) end
     local open = catalogueOpen
     scroll.Visible=open
+    frame.Size=UDim2.fromOffset(360,open and 440 or 178)
     
     status.Position=UDim2.fromOffset(16,112)
     status.Visible=open
